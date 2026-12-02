@@ -3,3 +3,7 @@ uvicorn[standard]>=0.29
 python-multipart>=0.0.9
 pikepdf>=8.0
 pymupdf>=1.24
+opencv-python-headless>=4.9,<5
+onnxruntime>=1.17
+numpy>=1.26
+pillow>=10.0

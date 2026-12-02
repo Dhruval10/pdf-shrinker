@@ -1,4 +1,23 @@
-# PDF Shrinker
+# PDF Shrinker + Passport Photo Maker
+
+Two tools in one small web app: shrink a PDF under a size limit, and turn any photo into a passport or ID photo.
+
+## Passport photos
+
+`POST /api/passport` (multipart): `file`, `spec` (us, uk, eu, in, in2, ca, au, cn), optional `background` (white, light_grey, light_blue), `enhance`, `zoom` (0.7–1.4), `shift_x`, `shift_y` (−0.3–0.3). It returns JSON with the photo and a 4×6 print sheet as JPEG data URLs, plus the head-size ratio and any warnings. `GET /api/passport/specs` lists the supported sizes.
+
+The pipeline works like this:
+
+1. **Find the face** with OpenCV Haar cascades. Two detectors must agree, which cuts false positives.
+2. **Level the eyes.**
+3. **Remove the background** with U²-Net-p, a 4.5 MB ONNX model in `app/models/`.
+4. **Find the head:** the top of the hair comes from the background mask, and the chin from the face box.
+5. **Crop** so the head height and top margin match the country's rule.
+6. **Fill the background** with the required colour.
+7. **Enhance** with gentle white balance, CLAHE and sharpening.
+8. **Output** the photo at 300 DPI.
+
+## PDF shrinking
 
 Web service that compresses a PDF to fit under a size limit the user picks (e.g. a 2 MB file → under 1 MB), keeping as much quality as it can.
 

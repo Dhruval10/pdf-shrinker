@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>PDF Shrinker — compress a PDF to a size limit</title>
+<title>PDF Shrinker & Passport Photo Maker</title>
 <style>
   :root {
     --bg: #f6f4ef; --card: #ffffff; --ink: #1d1c1a; --muted: #6d6a63;
@@ -16,34 +16,42 @@
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
          background: var(--bg); color: var(--ink); min-height: 100vh;
-         display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; }
-  main { width: 100%; max-width: 560px; }
+         display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; }
+  main { width: 100%; max-width: 600px; }
   h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
-  .sub { color: var(--muted); margin: 0 0 28px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line);
+          border-radius: 12px; padding: 4px; margin-bottom: 16px; }
+  .tabs button { flex: 1; font: inherit; font-weight: 600; font-size: 15px; border: 0; border-radius: 9px;
+          padding: 9px; background: transparent; color: var(--muted); cursor: pointer; }
+  .tabs button.on { background: var(--accent); color: var(--accent-ink); }
+  .panel { display: none; } .panel.on { display: block; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
-  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 32px 16px; text-align: center;
-          cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 28px 16px; text-align: center;
+          cursor: pointer; transition: border-color .15s; }
   .drop.over, .drop:hover { border-color: var(--accent); }
   .drop strong { display: block; font-size: 17px; }
   .drop span { color: var(--muted); font-size: 14px; }
   .file { margin-top: 10px; font-size: 14px; word-break: break-all; }
-  label { display: block; font-weight: 600; font-size: 14px; margin: 20px 0 6px; }
+  label { display: block; font-weight: 600; font-size: 14px; margin: 18px 0 6px; }
   .row { display: flex; gap: 8px; }
   input[type=number], select { font: inherit; color: var(--ink); background: var(--bg);
-         border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-  input[type=number] { flex: 1; min-width: 0; }
+         border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; }
+  .row input[type=number] { flex: 1; min-width: 0; } .row select { width: auto; }
   .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-  .presets button { font: inherit; font-size: 13px; background: transparent; color: var(--muted);
+  .chip { font: inherit; font-size: 13px; background: transparent; color: var(--muted);
          border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
-  .presets button:hover { color: var(--ink); border-color: var(--muted); }
+  .chip:hover { color: var(--ink); border-color: var(--muted); }
+  .chip.on { color: var(--accent); border-color: var(--accent); }
   .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 14px; color: var(--muted); }
   .check input { margin-top: 4px; }
-  .go { margin-top: 24px; width: 100%; font: inherit; font-weight: 600; background: var(--accent);
+  .go { margin-top: 22px; width: 100%; font: inherit; font-weight: 600; background: var(--accent);
         color: var(--accent-ink); border: 0; border-radius: 10px; padding: 12px; cursor: pointer; }
   .go:disabled { opacity: .5; cursor: not-allowed; }
-  .status { margin-top: 16px; font-size: 14px; color: var(--muted); min-height: 1.5em; }
+  .status { margin-top: 14px; font-size: 14px; color: var(--muted); min-height: 1.5em; }
+  .status.err { color: var(--warn); }
   .result { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); display: none; }
-  .sizes { display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; }
+  .sizes { display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
   .sizes .from { color: var(--muted); text-decoration: line-through; }
   .sizes .to { font-size: 26px; font-weight: 700; }
   .pill { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
@@ -51,126 +59,258 @@
   .pill.warn { color: var(--warn); border: 1px solid var(--warn); }
   .meta { color: var(--muted); font-size: 14px; margin: 6px 0 14px; }
   .dl { display: inline-block; text-decoration: none; font-weight: 600; color: var(--accent);
-        border: 1px solid var(--accent); border-radius: 10px; padding: 10px 16px; }
+        border: 1px solid var(--accent); border-radius: 10px; padding: 10px 16px; margin: 0 8px 8px 0; }
   .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line);
              border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite;
              vertical-align: -2px; margin-right: 6px; }
   @keyframes spin { to { transform: rotate(360deg); } }
+  /* passport */
+  .pp-wrap { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+  .pp-frame { position: relative; flex: 0 0 auto; width: 220px; }
+  .pp-frame img { display: block; width: 100%; border: 1px solid var(--line); }
+  .guide { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(194,65,12,.8); pointer-events: none; display: none; }
+  .pp-frame.guides .guide { display: block; }
+  .pp-side { flex: 1; min-width: 220px; }
+  .adj { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; margin: 6px 0 10px; }
+  .adj button { font: inherit; font-size: 18px; height: 40px; border-radius: 10px; border: 1px solid var(--line);
+                background: var(--bg); color: var(--ink); cursor: pointer; }
+  .adj button:disabled { opacity: .4; }
+  .warnlist { margin: 8px 0 12px; padding-left: 18px; color: var(--warn); font-size: 14px; }
+  .small { font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
-  <h1>PDF Shrinker</h1>
-  <p class="sub">Pick a size limit and we'll compress your PDF to fit under it, keeping as much quality as possible.</p>
+  <h1>Document Tools</h1>
+  <p class="sub">Shrink PDFs to a size limit, or turn any photo into a passport photo.</p>
 
-  <div class="card">
-    <div class="drop" id="drop" tabindex="0">
-      <strong>Drop a PDF here</strong>
-      <span>or click to choose a file</span>
-      <div class="file" id="fileName"></div>
-    </div>
-    <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
-
-    <label for="size">Maximum file size</label>
-    <div class="row">
-      <input type="number" id="size" min="0.02" step="any" value="1" />
-      <select id="unit"><option value="1024">MB</option><option value="1">KB</option></select>
-    </div>
-    <div class="presets">
-      <button data-kb="200">200 KB</button><button data-kb="500">500 KB</button>
-      <button data-kb="1024">1 MB</button><button data-kb="2048">2 MB</button><button data-kb="5120">5 MB</button>
-    </div>
-
-    <label class="check">
-      <input type="checkbox" id="raster" checked />
-      If needed, flatten pages to images to hit the limit (text won't be selectable in that case).
-    </label>
-
-    <button class="go" id="go" disabled>Compress PDF</button>
-    <div class="status" id="status"></div>
-
-    <div class="result" id="result">
-      <div class="sizes"><span class="from" id="from"></span><span class="to" id="to"></span><span class="pill" id="pill"></span></div>
-      <div class="meta" id="meta"></div>
-      <a class="dl" id="dl" href="#">Download compressed PDF</a>
-    </div>
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="pdf" role="tab">PDF Shrinker</button>
+    <button data-tab="pp" role="tab">Passport Photo</button>
   </div>
+
+  <!-- ================= PDF SHRINKER ================= -->
+  <section class="panel on" id="tab-pdf">
+    <div class="card">
+      <div class="drop" id="drop" tabindex="0">
+        <strong>Drop a PDF here</strong>
+        <span>or click to choose a file</span>
+        <div class="file" id="fileName"></div>
+      </div>
+      <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
+
+      <label for="size">Maximum file size</label>
+      <div class="row">
+        <input type="number" id="size" min="0.02" step="any" value="1" />
+        <select id="unit"><option value="1024">MB</option><option value="1">KB</option></select>
+      </div>
+      <div class="presets" id="pdfPresets">
+        <button class="chip" data-kb="200">200 KB</button><button class="chip" data-kb="500">500 KB</button>
+        <button class="chip" data-kb="1024">1 MB</button><button class="chip" data-kb="2048">2 MB</button><button class="chip" data-kb="5120">5 MB</button>
+      </div>
+
+      <label class="check">
+        <input type="checkbox" id="raster" checked />
+        If needed, flatten pages to images to hit the limit (text won't be selectable in that case).
+      </label>
+
+      <button class="go" id="go" disabled>Compress PDF</button>
+      <div class="status" id="status"></div>
+
+      <div class="result" id="result">
+        <div class="sizes"><span class="from" id="from"></span><span class="to" id="to"></span><span class="pill" id="pill"></span></div>
+        <div class="meta" id="meta"></div>
+        <a class="dl" id="dl" href="#">Download compressed PDF</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PASSPORT PHOTO ================= -->
+  <section class="panel" id="tab-pp">
+    <div class="card">
+      <label for="ppSpec" style="margin-top:0">Country and document</label>
+      <select id="ppSpec"></select>
+
+      <div class="drop" id="ppDrop" tabindex="0" style="margin-top:16px">
+        <strong>Drop your photo here</strong>
+        <span>JPG or PNG · face the camera · shoulders visible</span>
+        <div class="file" id="ppFileName"></div>
+      </div>
+      <input type="file" id="ppInput" accept="image/jpeg,image/png,image/webp,image/heic,.jpg,.jpeg,.png" hidden />
+
+      <label>Background</label>
+      <div class="presets" id="ppBg">
+        <button class="chip" data-bg="">Country default</button>
+        <button class="chip" data-bg="white">White</button>
+        <button class="chip" data-bg="light_grey">Light grey</button>
+        <button class="chip" data-bg="light_blue">Light blue</button>
+      </div>
+
+      <label class="check" style="margin-top:14px">
+        <input type="checkbox" id="ppEnhance" checked />
+        Enhance (gentle colour balance, contrast and sharpening)
+      </label>
+
+      <button class="go" id="ppGo" disabled>Make passport photo</button>
+      <div class="status" id="ppStatus"></div>
+
+      <div class="result" id="ppResult">
+        <div class="pp-wrap">
+          <div class="pp-frame guides" id="ppFrame">
+            <img id="ppImg" alt="Your passport photo" />
+            <div class="guide" id="gMin"></div><div class="guide" id="gMax"></div>
+          </div>
+          <div class="pp-side">
+            <div class="sizes"><span class="to" id="ppDims" style="font-size:20px"></span><span class="pill" id="ppPill"></span></div>
+            <div class="meta" id="ppMeta"></div>
+            <ul class="warnlist" id="ppWarn"></ul>
+            <div class="small">Adjust the crop</div>
+            <div class="adj">
+              <button data-a="zin" title="Bigger head">＋</button><button data-a="up" title="Move up">↑</button><button data-a="zout" title="Smaller head">－</button>
+              <button data-a="left" title="Move left">←</button><button data-a="reset" title="Reset" style="font-size:13px">Reset</button><button data-a="right" title="Move right">→</button>
+              <span></span><button data-a="down" title="Move down">↓</button><span></span>
+            </div>
+            <label class="check" style="margin:0 0 12px"><input type="checkbox" id="ppGuides" checked /> Show head-size guides</label>
+            <a class="dl" id="ppDl" href="#">Download photo</a>
+            <a class="dl" id="ppSheetDl" href="#">Download 4×6 print sheet</a>
+          </div>
+        </div>
+        <p class="small" style="margin-top:12px">Your chin should sit between the two dashed lines; use ＋/－ to resize the head if it doesn't. Print the 4×6 sheet with no margins on photo paper and cut along the grey lines.</p>
+      </div>
+    </div>
+  </section>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let file = null, lastUrl = null;
-
 const fmt = (b) => b >= 1048576 ? (b / 1048576).toFixed(2) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
 
-function setFile(f) {
+// ---------- tabs ----------
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("on", p.id === "tab-" + b.dataset.tab));
+  history.replaceState(null, "", b.dataset.tab === "pp" ? "#passport" : "#");
+});
+if (location.hash === "#passport") document.querySelector('[data-tab="pp"]').click();
+
+function wireDrop(dropEl, inputEl, onFile) {
+  dropEl.onclick = () => inputEl.click();
+  dropEl.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") inputEl.click(); };
+  inputEl.onchange = (e) => onFile(e.target.files[0]);
+  ["dragenter", "dragover"].forEach((t) => dropEl.addEventListener(t, (e) => { e.preventDefault(); dropEl.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((t) => dropEl.addEventListener(t, (e) => { e.preventDefault(); dropEl.classList.remove("over"); }));
+  dropEl.addEventListener("drop", (e) => onFile(e.dataTransfer.files[0]));
+}
+
+// ---------- PDF shrinker ----------
+let file = null, lastUrl = null;
+wireDrop($("drop"), $("fileInput"), (f) => {
   if (!f) return;
   if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") { $("status").textContent = "Please choose a PDF file."; return; }
   file = f;
   $("fileName").textContent = `${f.name} · ${fmt(f.size)}`;
-  $("go").disabled = false;
-  $("status").textContent = "";
-  $("result").style.display = "none";
-}
-
-const drop = $("drop");
-drop.onclick = () => $("fileInput").click();
-drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") $("fileInput").click(); };
-$("fileInput").onchange = (e) => setFile(e.target.files[0]);
-["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
-["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
-
-document.querySelectorAll(".presets button").forEach((b) => b.onclick = () => {
-  const kb = +b.dataset.kb;
-  if (kb >= 1024) { $("size").value = kb / 1024; $("unit").value = "1024"; }
-  else { $("size").value = kb; $("unit").value = "1"; }
+  $("go").disabled = false; $("status").textContent = ""; $("result").style.display = "none";
 });
-
+document.querySelectorAll("#pdfPresets .chip").forEach((b) => b.onclick = () => {
+  const kb = +b.dataset.kb;
+  if (kb >= 1024) { $("size").value = kb / 1024; $("unit").value = "1024"; } else { $("size").value = kb; $("unit").value = "1"; }
+});
 $("go").onclick = async () => {
   const targetKb = Math.floor(parseFloat($("size").value) * +$("unit").value);
   if (!file || !(targetKb >= 20)) { $("status").textContent = "Set a limit of at least 20 KB."; return; }
-
   const body = new FormData();
-  body.append("file", file);
-  body.append("max_size_kb", targetKb);
-  body.append("allow_rasterize", $("raster").checked);
-
-  $("go").disabled = true;
-  $("result").style.display = "none";
+  body.append("file", file); body.append("max_size_kb", targetKb); body.append("allow_rasterize", $("raster").checked);
+  $("go").disabled = true; $("result").style.display = "none";
   $("status").innerHTML = '<span class="spinner"></span>Compressing… large files can take a minute.';
-
   try {
     const res = await fetch("/api/compress", { method: "POST", body });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `Server error (${res.status})`);
-    }
-    const blob = await res.blob();
-    const h = (k) => res.headers.get(k);
+    if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error(err.detail || `Server error (${res.status})`); }
+    const blob = await res.blob(), h = (k) => res.headers.get(k);
     const orig = +h("X-Original-Size"), out = +h("X-Compressed-Size"), met = h("X-Target-Met") === "true";
-
     if (lastUrl) URL.revokeObjectURL(lastUrl);
     lastUrl = URL.createObjectURL(blob);
-    $("dl").href = lastUrl;
-    $("dl").download = file.name.replace(/\.pdf$/i, "") + "-compressed.pdf";
-
-    $("from").textContent = fmt(orig);
-    $("to").textContent = fmt(out);
-    $("pill").textContent = met ? "Under limit" : "Over limit";
-    $("pill").className = "pill " + (met ? "ok" : "warn");
+    $("dl").href = lastUrl; $("dl").download = file.name.replace(/\.pdf$/i, "") + "-compressed.pdf";
+    $("from").textContent = fmt(orig); $("to").textContent = fmt(out);
+    $("pill").textContent = met ? "Under limit" : "Over limit"; $("pill").className = "pill " + (met ? "ok" : "warn");
     const saved = orig > out ? `${Math.round((1 - out / orig) * 100)}% smaller · ` : "";
-    $("meta").textContent = met
-      ? `${saved}Method: ${h("X-Strategy")}`
+    $("meta").textContent = met ? `${saved}Method: ${h("X-Strategy")}`
       : `${saved}Couldn't get under ${fmt(targetKb * 1024)} — this is the smallest version possible. Try a higher limit${$("raster").checked ? "" : " or allow flattening pages"}.`;
-    $("result").style.display = "block";
-    $("status").textContent = "";
-  } catch (e) {
-    $("status").textContent = e.message;
-  } finally {
-    $("go").disabled = false;
-  }
+    $("result").style.display = "block"; $("status").textContent = "";
+  } catch (e) { $("status").textContent = e.message; }
+  finally { $("go").disabled = false; }
 };
+
+// ---------- Passport photo ----------
+let ppFile = null, ppBg = "", adj = { zoom: 1, sx: 0, sy: 0 }, busy = false;
+fetch("/api/passport/specs").then((r) => r.json()).then((specs) => {
+  $("ppSpec").innerHTML = specs.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
+});
+const setBgChip = () => document.querySelectorAll("#ppBg .chip").forEach((c) => c.classList.toggle("on", c.dataset.bg === ppBg));
+setBgChip();
+document.querySelectorAll("#ppBg .chip").forEach((c) => c.onclick = () => { ppBg = c.dataset.bg; setBgChip(); if (ppFile) runPassport(); });
+$("ppSpec").onchange = () => { adj = { zoom: 1, sx: 0, sy: 0 }; if (ppFile) runPassport(); };
+$("ppEnhance").onchange = () => { if (ppFile) runPassport(); };
+$("ppGuides").onchange = () => $("ppFrame").classList.toggle("guides", $("ppGuides").checked);
+
+wireDrop($("ppDrop"), $("ppInput"), (f) => {
+  if (!f) return;
+  if (!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|heic)$/i.test(f.name)) { $("ppStatus").textContent = "Please choose a photo (JPG or PNG)."; return; }
+  ppFile = f; adj = { zoom: 1, sx: 0, sy: 0 };
+  $("ppFileName").textContent = `${f.name} · ${fmt(f.size)}`;
+  $("ppGo").disabled = false; $("ppStatus").textContent = ""; $("ppResult").style.display = "none";
+});
+$("ppGo").onclick = () => runPassport();
+
+document.querySelectorAll(".adj button").forEach((b) => b.onclick = () => {
+  const a = b.dataset.a, step = 0.015;
+  if (a === "zin") adj.zoom = Math.min(1.4, +(adj.zoom + 0.03).toFixed(3));
+  if (a === "zout") adj.zoom = Math.max(0.7, +(adj.zoom - 0.03).toFixed(3));
+  if (a === "up") adj.sy -= step; if (a === "down") adj.sy += step;
+  if (a === "left") adj.sx -= step; if (a === "right") adj.sx += step;
+  if (a === "reset") adj = { zoom: 1, sx: 0, sy: 0 };
+  runPassport();
+});
+
+async function runPassport() {
+  if (!ppFile || busy) return;
+  busy = true;
+  const body = new FormData();
+  body.append("file", ppFile); body.append("spec", $("ppSpec").value); body.append("background", ppBg);
+  body.append("enhance", $("ppEnhance").checked);
+  body.append("zoom", adj.zoom); body.append("shift_x", adj.sx); body.append("shift_y", adj.sy);
+  $("ppGo").disabled = true; document.querySelectorAll(".adj button").forEach((b) => b.disabled = true);
+  $("ppStatus").className = "status";
+  $("ppStatus").innerHTML = '<span class="spinner"></span>Finding your face and removing the background…';
+  try {
+    const res = await fetch("/api/passport", { method: "POST", body });
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(d.detail || `Server error (${res.status})`);
+    $("ppImg").src = d.photo;
+    const base = ppFile.name.replace(/\.[^.]+$/, "");
+    $("ppDl").href = d.photo; $("ppDl").download = `${base}-passport.jpg`;
+    $("ppSheetDl").href = d.sheet; $("ppSheetDl").download = `${base}-passport-4x6-sheet.jpg`;
+    const mm = (v) => Number.isInteger(v) ? v : v.toFixed(1);
+    $("ppDims").textContent = `${mm(d.width_mm)} × ${mm(d.height_mm)} mm`;
+    const [lo, hi] = d.head_range, ok = d.head_ratio >= lo - 0.005 && d.head_ratio <= hi + 0.005;
+    $("ppPill").textContent = ok ? "Head size OK" : "Check head size"; $("ppPill").className = "pill " + (ok ? "ok" : "warn");
+    $("ppMeta").textContent = `${d.width_px}×${d.height_px} px at 300 DPI · head ${Math.round(d.head_ratio * 100)}% of height (allowed ${Math.round(lo * 100)}–${Math.round(hi * 100)}%)` + (Math.abs(d.rotation) > 1 ? ` · straightened ${Math.abs(d.rotation)}°` : "");
+    $("ppWarn").innerHTML = d.warnings.map((w) => `<li>${w}</li>`).join("");
+    // guides: chin must fall between these lines (crown + allowed head-height range)
+    const img = $("ppImg");
+    const placeGuides = () => {
+      const H = img.clientHeight;
+      $("gMin").style.top = (d.crown_frac + lo) * H + "px";
+      $("gMax").style.top = Math.min(1, d.crown_frac + hi) * H + "px";
+    };
+    img.complete ? placeGuides() : (img.onload = placeGuides);
+    $("ppResult").style.display = "block"; $("ppStatus").textContent = "";
+  } catch (e) {
+    $("ppStatus").className = "status err"; $("ppStatus").textContent = e.message;
+  } finally {
+    busy = false; $("ppGo").disabled = false;
+    document.querySelectorAll(".adj button").forEach((b) => b.disabled = false);
+  }
+}
 </script>
 </body>
 </html>

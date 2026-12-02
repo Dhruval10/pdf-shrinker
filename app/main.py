@@ -1,3 +1,4 @@
+import base64
 import os
 import re
 import shutil
@@ -10,8 +11,10 @@ from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
 from .compressor import CompressionError, compress_to_target
+from .passport import BACKGROUNDS, SPECS, PhotoError, make_passport_photo
 
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "100"))
+MAX_PHOTO_MB = 15
 MIN_TARGET_KB = 20
 STATIC = Path(__file__).parent / "static"
 
@@ -26,6 +29,48 @@ def index():
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/api/passport/specs")
+def passport_specs():
+    return [
+        {"id": s.id, "label": s.label, "width_mm": s.w_mm, "height_mm": s.h_mm,
+         "head_range": s.head_range, "default_bg": next(k for k, v in BACKGROUNDS.items() if v == s.bg)}
+        for s in SPECS.values()
+    ]
+
+
+@app.post("/api/passport")
+async def passport(
+    file: UploadFile = File(...),
+    spec: str = Form("us"),
+    background: str = Form(""),
+    enhance: bool = Form(True),
+    zoom: float = Form(1.0),
+    shift_x: float = Form(0.0),
+    shift_y: float = Form(0.0),
+):
+    data = await file.read(MAX_PHOTO_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_PHOTO_MB * 1024 * 1024:
+        raise HTTPException(413, f"Photo is larger than {MAX_PHOTO_MB} MB.")
+    zoom = min(max(zoom, 0.7), 1.4)
+    shift_x, shift_y = (min(max(v, -0.3), 0.3) for v in (shift_x, shift_y))
+    try:
+        r = await run_in_threadpool(
+            make_passport_photo, data, spec, background or None, enhance, zoom, shift_x, shift_y
+        )
+    except PhotoError as e:
+        raise HTTPException(422, str(e))
+    s = r["spec"]
+    w, h = s.size_px
+    return {
+        "photo": "data:image/jpeg;base64," + base64.b64encode(r["photo"]).decode(),
+        "sheet": "data:image/jpeg;base64," + base64.b64encode(r["sheet"]).decode(),
+        "label": s.label, "width_px": w, "height_px": h,
+        "width_mm": s.w_mm, "height_mm": s.h_mm,
+        "head_ratio": r["head_ratio"], "crown_frac": r["crown_frac"], "head_range": s.head_range,
+        "rotation": r["rotation"], "warnings": r["warnings"],
+    }
 
 
 @app.post("/api/compress")
