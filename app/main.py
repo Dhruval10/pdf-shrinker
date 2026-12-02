@@ -1,4 +1,6 @@
+import asyncio
 import base64
+import gc
 import os
 import re
 import shutil
@@ -18,7 +20,9 @@ MAX_PHOTO_MB = 15
 MIN_TARGET_KB = 20
 STATIC = Path(__file__).parent / "static"
 
-app = FastAPI(title="PDF Shrinker", version="1.0")
+app = FastAPI(title="PDF Shrinker", version="1.1")
+# One photo at a time keeps peak memory within a small instance
+_photo_lock = asyncio.Semaphore(1)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -56,11 +60,14 @@ async def passport(
     zoom = min(max(zoom, 0.7), 1.4)
     shift_x, shift_y = (min(max(v, -0.3), 0.3) for v in (shift_x, shift_y))
     try:
-        r = await run_in_threadpool(
-            make_passport_photo, data, spec, background or None, enhance, zoom, shift_x, shift_y
-        )
+        async with _photo_lock:
+            r = await run_in_threadpool(
+                make_passport_photo, data, spec, background or None, enhance, zoom, shift_x, shift_y
+            )
     except PhotoError as e:
         raise HTTPException(422, str(e))
+    finally:
+        gc.collect()
     s = r["spec"]
     w, h = s.size_px
     return {

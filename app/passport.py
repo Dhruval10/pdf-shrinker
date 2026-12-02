@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import math
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from PIL import Image, ImageOps
 
 MODEL_DIR = Path(__file__).parent / "models"
 DPI = 300
+SEG_SIZE = int(os.getenv("SEG_SIZE", "256"))   # U2Net input (model edited to accept any size); 320 is native, smaller uses less RAM
+MAX_SIDE = int(os.getenv("MAX_PHOTO_SIDE", "1600"))
 MM = DPI / 25.4  # pixels per mm at 300 DPI
 
 
@@ -68,8 +71,13 @@ _eye_cc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_eye_tree_ey
 def _seg_session():
     global _session
     if _session is None:
+        # Memory matters more than speed on a small (512 MB) instance:
+        # no arena / memory-pattern caching, single thread.
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 2
+        opts.intra_op_num_threads = 1
+        opts.inter_op_num_threads = 1
+        opts.enable_cpu_mem_arena = False
+        opts.enable_mem_pattern = False
         _session = ort.InferenceSession(str(MODEL_DIR / "u2netp.onnx"), opts,
                                         providers=["CPUExecutionProvider"])
     return _session
@@ -78,11 +86,11 @@ def _seg_session():
 def _person_mask(rgb: np.ndarray) -> np.ndarray:
     """Soft foreground mask in [0,1], same size as image."""
     h, w = rgb.shape[:2]
-    x = cv2.resize(rgb, (320, 320), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
+    x = cv2.resize(rgb, (SEG_SIZE, SEG_SIZE), interpolation=cv2.INTER_AREA).astype(np.float32) / 255.0
     x = (x - (0.485, 0.456, 0.406)) / (0.229, 0.224, 0.225)
     x = x.transpose(2, 0, 1)[None].astype(np.float32)
     sess = _seg_session()
-    out = sess.run(None, {sess.get_inputs()[0].name: x})[0][0, 0]
+    out = sess.run([sess.get_outputs()[0].name], {sess.get_inputs()[0].name: x})[0][0, 0]
     out = (out - out.min()) / (out.max() - out.min() + 1e-8)
     m = cv2.resize(out, (w, h), interpolation=cv2.INTER_CUBIC)
     # sharpen the soft edge a little, then feather
@@ -95,11 +103,13 @@ def _person_mask(rgb: np.ndarray) -> np.ndarray:
 def _load(data: bytes) -> np.ndarray:
     try:
         im = Image.open(io.BytesIO(data))
+        if im.format == "JPEG":
+            im.draft("RGB", (MAX_SIDE, MAX_SIDE))  # decode big phone photos at reduced scale (saves RAM)
         im = ImageOps.exif_transpose(im).convert("RGB")
     except Exception:
         raise PhotoError("Couldn't read that image. Please upload a JPG or PNG photo.")
-    if max(im.size) > 2400:
-        im.thumbnail((2400, 2400), Image.LANCZOS)
+    if max(im.size) > MAX_SIDE:
+        im.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
     if min(im.size) < 250:
         raise PhotoError("This photo is too small. Use a photo at least 600 pixels on each side.")
     return np.array(im)
@@ -209,6 +219,12 @@ def make_passport_photo(
         raise PhotoError("Couldn't separate you from the background. Try a photo with a plainer background.")
 
     x, y, w, h = face
+    # The face itself must never be treated as background: force an ellipse over it
+    face_cover = float((mask[y:y + h, x:x + w] > 0.5).mean())
+    ell = np.zeros(mask.shape, np.float32)
+    cv2.ellipse(ell, (x + w // 2, y + int(h * 0.55)), (int(w * 0.45), int(h * 0.6)), 0, 0, 360, 1.0, -1)
+    ell = cv2.GaussianBlur(ell, (0, 0), max(2.0, w / 25))
+    mask = np.maximum(mask, ell)
     crown = _crown_y(mask, face)
     chin = int(y + h * 1.04)  # Haar boxes end just about at the chin
     head_h = max(chin - crown, 1)
@@ -233,6 +249,8 @@ def make_passport_photo(
     photo = (person.astype(np.float32) * a + np.array(bg, np.float32) * (1 - a)).astype(np.uint8)
 
     warnings = []
+    if face_cover < 0.75:
+        warnings.append("The background is busy, so the cut-out may be rough. A plain, light wall behind you gives the best result.")
     if scale > 2.5:
         warnings.append("The face is small in the original photo, so the result may look soft. Use a closer, higher-resolution photo.")
     if crown <= 2:
