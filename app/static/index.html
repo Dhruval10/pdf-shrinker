@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PDF Shrinker — compress a PDF to a size limit</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1d1c1a; --muted: #6d6a63;
+    --line: #e3dfd6; --accent: #c2410c; --accent-ink: #fff; --ok: #15803d; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161513; --card: #201f1c; --ink: #f1eee8; --muted: #a39f96;
+            --line: #34322d; --accent: #f97316; --ok: #4ade80; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); min-height: 100vh;
+         display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; }
+  main { width: 100%; max-width: 560px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 32px 16px; text-align: center;
+          cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop.over, .drop:hover { border-color: var(--accent); }
+  .drop strong { display: block; font-size: 17px; }
+  .drop span { color: var(--muted); font-size: 14px; }
+  .file { margin-top: 10px; font-size: 14px; word-break: break-all; }
+  label { display: block; font-weight: 600; font-size: 14px; margin: 20px 0 6px; }
+  .row { display: flex; gap: 8px; }
+  input[type=number], select { font: inherit; color: var(--ink); background: var(--bg);
+         border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  input[type=number] { flex: 1; min-width: 0; }
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .presets button { font: inherit; font-size: 13px; background: transparent; color: var(--muted);
+         border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+  .presets button:hover { color: var(--ink); border-color: var(--muted); }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 14px; color: var(--muted); }
+  .check input { margin-top: 4px; }
+  .go { margin-top: 24px; width: 100%; font: inherit; font-weight: 600; background: var(--accent);
+        color: var(--accent-ink); border: 0; border-radius: 10px; padding: 12px; cursor: pointer; }
+  .go:disabled { opacity: .5; cursor: not-allowed; }
+  .status { margin-top: 16px; font-size: 14px; color: var(--muted); min-height: 1.5em; }
+  .result { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); display: none; }
+  .sizes { display: flex; align-items: baseline; gap: 10px; font-variant-numeric: tabular-nums; }
+  .sizes .from { color: var(--muted); text-decoration: line-through; }
+  .sizes .to { font-size: 26px; font-weight: 700; }
+  .pill { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+  .pill.ok { color: var(--ok); border: 1px solid var(--ok); }
+  .pill.warn { color: var(--warn); border: 1px solid var(--warn); }
+  .meta { color: var(--muted); font-size: 14px; margin: 6px 0 14px; }
+  .dl { display: inline-block; text-decoration: none; font-weight: 600; color: var(--accent);
+        border: 1px solid var(--accent); border-radius: 10px; padding: 10px 16px; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line);
+             border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite;
+             vertical-align: -2px; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>PDF Shrinker</h1>
+  <p class="sub">Pick a size limit and we'll compress your PDF to fit under it, keeping as much quality as possible.</p>
+
+  <div class="card">
+    <div class="drop" id="drop" tabindex="0">
+      <strong>Drop a PDF here</strong>
+      <span>or click to choose a file</span>
+      <div class="file" id="fileName"></div>
+    </div>
+    <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden />
+
+    <label for="size">Maximum file size</label>
+    <div class="row">
+      <input type="number" id="size" min="0.02" step="any" value="1" />
+      <select id="unit"><option value="1024">MB</option><option value="1">KB</option></select>
+    </div>
+    <div class="presets">
+      <button data-kb="200">200 KB</button><button data-kb="500">500 KB</button>
+      <button data-kb="1024">1 MB</button><button data-kb="2048">2 MB</button><button data-kb="5120">5 MB</button>
+    </div>
+
+    <label class="check">
+      <input type="checkbox" id="raster" checked />
+      If needed, flatten pages to images to hit the limit (text won't be selectable in that case).
+    </label>
+
+    <button class="go" id="go" disabled>Compress PDF</button>
+    <div class="status" id="status"></div>
+
+    <div class="result" id="result">
+      <div class="sizes"><span class="from" id="from"></span><span class="to" id="to"></span><span class="pill" id="pill"></span></div>
+      <div class="meta" id="meta"></div>
+      <a class="dl" id="dl" href="#">Download compressed PDF</a>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let file = null, lastUrl = null;
+
+const fmt = (b) => b >= 1048576 ? (b / 1048576).toFixed(2) + " MB" : Math.max(1, Math.round(b / 1024)) + " KB";
+
+function setFile(f) {
+  if (!f) return;
+  if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") { $("status").textContent = "Please choose a PDF file."; return; }
+  file = f;
+  $("fileName").textContent = `${f.name} · ${fmt(f.size)}`;
+  $("go").disabled = false;
+  $("status").textContent = "";
+  $("result").style.display = "none";
+}
+
+const drop = $("drop");
+drop.onclick = () => $("fileInput").click();
+drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") $("fileInput").click(); };
+$("fileInput").onchange = (e) => setFile(e.target.files[0]);
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => setFile(e.dataTransfer.files[0]));
+
+document.querySelectorAll(".presets button").forEach((b) => b.onclick = () => {
+  const kb = +b.dataset.kb;
+  if (kb >= 1024) { $("size").value = kb / 1024; $("unit").value = "1024"; }
+  else { $("size").value = kb; $("unit").value = "1"; }
+});
+
+$("go").onclick = async () => {
+  const targetKb = Math.floor(parseFloat($("size").value) * +$("unit").value);
+  if (!file || !(targetKb >= 20)) { $("status").textContent = "Set a limit of at least 20 KB."; return; }
+
+  const body = new FormData();
+  body.append("file", file);
+  body.append("max_size_kb", targetKb);
+  body.append("allow_rasterize", $("raster").checked);
+
+  $("go").disabled = true;
+  $("result").style.display = "none";
+  $("status").innerHTML = '<span class="spinner"></span>Compressing… large files can take a minute.';
+
+  try {
+    const res = await fetch("/api/compress", { method: "POST", body });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Server error (${res.status})`);
+    }
+    const blob = await res.blob();
+    const h = (k) => res.headers.get(k);
+    const orig = +h("X-Original-Size"), out = +h("X-Compressed-Size"), met = h("X-Target-Met") === "true";
+
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = URL.createObjectURL(blob);
+    $("dl").href = lastUrl;
+    $("dl").download = file.name.replace(/\.pdf$/i, "") + "-compressed.pdf";
+
+    $("from").textContent = fmt(orig);
+    $("to").textContent = fmt(out);
+    $("pill").textContent = met ? "Under limit" : "Over limit";
+    $("pill").className = "pill " + (met ? "ok" : "warn");
+    const saved = orig > out ? `${Math.round((1 - out / orig) * 100)}% smaller · ` : "";
+    $("meta").textContent = met
+      ? `${saved}Method: ${h("X-Strategy")}`
+      : `${saved}Couldn't get under ${fmt(targetKb * 1024)} — this is the smallest version possible. Try a higher limit${$("raster").checked ? "" : " or allow flattening pages"}.`;
+    $("result").style.display = "block";
+    $("status").textContent = "";
+  } catch (e) {
+    $("status").textContent = e.message;
+  } finally {
+    $("go").disabled = false;
+  }
+};
+</script>
+</body>
+</html>
