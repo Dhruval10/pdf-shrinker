@@ -8,9 +8,12 @@ replace background -> optional mild enhancement -> output JPEG (+ 4x6 print shee
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import math
 import os
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -187,15 +190,19 @@ def _enhance(rgb: np.ndarray, fg: np.ndarray) -> np.ndarray:
 
 
 # ---------- main ----------
-def make_passport_photo(
-    data: bytes, spec_id: str = "us", background: str | None = None, enhance: bool = True,
-    zoom: float = 1.0, shift_x: float = 0.0, shift_y: float = 0.0,
-) -> dict:
-    spec = SPECS.get(spec_id)
-    if spec is None:
-        raise PhotoError("Unknown photo type.")
-    bg = BACKGROUNDS.get(background) if background else spec.bg
-    bg = bg or spec.bg
+# The slow part (face + background analysis) depends only on the uploaded image, so keep the
+# last few results: changing country, background or nudging the crop then takes a fraction of a second.
+_CACHE: "OrderedDict[str, dict]" = OrderedDict()
+_CACHE_SIZE = int(os.getenv("PHOTO_CACHE_SIZE", "3"))
+_cache_lock = threading.Lock()
+
+
+def _analyze(data: bytes) -> dict:
+    key = hashlib.sha1(data).hexdigest()
+    with _cache_lock:
+        if key in _CACHE:
+            _CACHE.move_to_end(key)
+            return _CACHE[key]
 
     rgb = _load(data)
     gray = cv2.equalizeHist(cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))
@@ -213,6 +220,7 @@ def make_passport_photo(
             face = _detect_face(gray)
         except PhotoError:
             pass
+    del gray
 
     mask = _person_mask(rgb)
     if (mask > 0.5).mean() < 0.03:
@@ -225,7 +233,34 @@ def make_passport_photo(
     cv2.ellipse(ell, (x + w // 2, y + int(h * 0.55)), (int(w * 0.45), int(h * 0.6)), 0, 0, 360, 1.0, -1)
     ell = cv2.GaussianBlur(ell, (0, 0), max(2.0, w / 25))
     mask = np.maximum(mask, ell)
+    del ell
     crown = _crown_y(mask, face)
+
+    a = {
+        "rgb": rgb,
+        "mask": (mask * 255).astype(np.uint8),  # 4x smaller than float32 while cached
+        "face": face, "angle": angle, "face_cover": face_cover, "crown": crown,
+    }
+    with _cache_lock:
+        _CACHE[key] = a
+        while len(_CACHE) > _CACHE_SIZE:
+            _CACHE.popitem(last=False)
+    return a
+
+
+def make_passport_photo(
+    data: bytes, spec_id: str = "us", background: str | None = None, enhance: bool = True,
+    zoom: float = 1.0, shift_x: float = 0.0, shift_y: float = 0.0,
+) -> dict:
+    spec = SPECS.get(spec_id)
+    if spec is None:
+        raise PhotoError("Unknown photo type.")
+    bg = BACKGROUNDS.get(background) if background else spec.bg
+    bg = bg or spec.bg
+
+    an = _analyze(data)
+    rgb, face, angle, face_cover, crown = an["rgb"], an["face"], an["angle"], an["face_cover"], an["crown"]
+    x, y, w, h = face
     chin = int(y + h * 1.04)  # Haar boxes end just about at the chin
     head_h = max(chin - crown, 1)
     cx = x + w / 2
@@ -241,7 +276,7 @@ def make_passport_photo(
 
     person = cv2.warpAffine(rgb, A, (out_w, out_h), flags=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC,
                             borderMode=cv2.BORDER_REPLICATE)
-    alpha = cv2.warpAffine(mask, A, (out_w, out_h), flags=cv2.INTER_LINEAR, borderValue=0)
+    alpha = cv2.warpAffine(an["mask"], A, (out_w, out_h), flags=cv2.INTER_LINEAR, borderValue=0).astype(np.float32) / 255.0
     if enhance:
         person = _enhance(person, alpha)
 
